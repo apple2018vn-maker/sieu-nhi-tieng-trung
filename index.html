@@ -64,6 +64,7 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--sun2);outline-offse
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
 .btn{border:1.5px solid var(--line);background:var(--card);border-radius:12px;padding:8px 14px;min-height:44px;font-weight:700;font-size:15px}
 .btn:hover{border-color:var(--teal)}
+.btn:disabled{opacity:.45;cursor:default}
 .btn.pri{background:var(--teal);border-color:var(--teal);color:#fff}
 .btn.sun{background:var(--sun);border-color:var(--sun2);color:#3a2a00}
 .btn[aria-pressed=true]{background:var(--tealsoft);border-color:var(--teal)}
@@ -394,8 +395,14 @@ function meterOff(){cancelAnimationFrame(RAF);try{ACTX?.close()}catch(e){}ACTX=n
 async function testMic(){ERR='';micSt('⏳ Đang xin quyền micro…');const ok=await meterOn();if(!ok){micSt('⛔ '+ERR,'bad');return}
  micSt('🎙️ Micro đã bật. Hãy nói thử trong 4 giây, thanh xanh phải nhảy lên…','on');setTimeout(()=>{const p=PEAK;meterOff();micSt(p>0.15?'✅ Micro hoạt động tốt, đã nhận được âm thanh.':p>0.03?'⚠️ Âm thanh rất nhỏ. Nói to hơn hoặc để micro gần hơn.':'⛔ Không nhận được âm thanh. Kiểm tra micro bị tắt tiếng hoặc chọn sai micro trong cài đặt máy.',p>0.15?'ok':'bad')},4000)}
 let TRACE=[];const tr=s=>{TRACE.push(s);const d=$('#trace');if(d)d.textContent='Nhật ký: '+TRACE.join(' → ')};
+let MR=null,CHUNKS=[],MYURL=null;
+async function recStart(){try{if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)return;if(!STREAM||!STREAM.active)STREAM=await navigator.mediaDevices.getUserMedia({audio:true});if(!micOn)return;CHUNKS=[];MR=new MediaRecorder(STREAM);MR.ondataavailable=e=>{if(e.data&&e.data.size)CHUNKS.push(e.data)};MR.onstop=()=>{if(!CHUNKS.length)return;if(MYURL)URL.revokeObjectURL(MYURL);MYURL=URL.createObjectURL(new Blob(CHUNKS,{type:MR.mimeType||'audio/webm'}));recUI()};MR.start()}catch(e){MR=null}}
+function recStop(){try{if(MR&&MR.state!=='inactive')MR.stop()}catch(e){}}
+function recUI(){['#myrec','#cmpbtn'].forEach(s=>{const b=$(s);if(b)b.disabled=!MYURL})}
+function recClear(){if(MYURL)URL.revokeObjectURL(MYURL);MYURL=null;recUI()}
+function playMine(after){if(!MYURL)return;const a=new Audio(MYURL);if(after)a.onended=after;a.play().catch(()=>{})}
 let WD=0,ALTS=[],SIL=0,CAP=0,RECON=false,LASTLEN=0,BASE=0;
-function startMic(){heard='';ERR='';ALTS=[];TRACE=[];tr('bấm');spMsg('');const cm=$('#cmp');if(cm)cm.innerHTML='';micOn=true;setMicUI(true);live('');micSt('⏳ Đang bật micro…');
+function startMic(){heard='';ERR='';ALTS=[];TRACE=[];tr('bấm');recClear();recStart();spMsg('');const cm=$('#cmp');if(cm)cm.innerHTML='';micOn=true;setMicUI(true);live('');micSt('⏳ Đang bật micro…');
  if(DICT){DICT.start().catch(e=>{const s=String(e&&(e.code||e.message)||e);ERR=s.includes('not_granted')?'Bạn đã từ chối quyền micro. Có thể bật lại trong cài đặt trình duyệt.':'Không bật được micro ('+s+').';endMic()});setTimeout(()=>{if(micOn)stopMic()},10000);return}
  if(SR){BASE=LASTLEN;ALTS=[];clearTimeout(CAP);CAP=setTimeout(()=>{if(micOn)stopMic()},10000);
   if(RECON&&location.protocol==='file:'){tr('micro đang mở sẵn');micSt('🔴 Micro đang bật, hãy nói…','on');clearTimeout(WD);WD=setTimeout(()=>{if(micOn&&!heard){tr('mở lại micro');closeRec();micOn=true;BASE=0;LASTLEN=0;startRec()}},4000);return}
@@ -417,7 +424,7 @@ function startRec(){
   REC.onend=()=>{RECON=false;REC=null;tr('micro tắt');if(micOn)endMic()};REC.start()}catch(e){ERR='Không bật được nhận giọng nói ('+(e.message||e)+').';endMic()}}
 function closeRec(){clearTimeout(WD);if(REC){const r=REC;REC=null;['onstart','onend','onerror','onresult','onaudiostart','onsoundstart','onspeechstart','onnomatch'].forEach(k=>r[k]=null);try{r.abort()}catch(e){}}RECON=false}
 function stopMic(){if(!micOn)return;micSt('⏳ Đang xử lý…');if(DICT)DICT.stop().catch(()=>{});else if(RECON)setTimeout(()=>{if(micOn)endMic()},600);else endMic()}
-function endMic(){micOn=false;clearTimeout(SIL);clearTimeout(CAP);BASE=LASTLEN;setMicUI(false);meterOff();
+function endMic(){recStop();micOn=false;clearTimeout(SIL);clearTimeout(CAP);BASE=LASTLEN;setMicUI(false);meterOff();
  if(ERR&&!heard){micSt('⛔ '+ERR,'bad');return}
  micSt(heard?'✅ Đã nhận giọng nói.':TRACE.includes('có giọng nói')?'⛔ Micro thu được giọng nhưng dịch vụ nhận giọng của Chrome không trả về chữ. Kiểm tra mạng Internet, hoặc thử nói câu dài hơn.':TRACE.includes('có âm thanh')?'⛔ Có âm thanh nhưng máy chưa nhận ra giọng nói. Nói to, rõ và gần micro hơn.':'⛔ Không nhận được âm thanh từ micro. Bấm “Kiểm tra micro” để kiểm tra.',heard?'ok':'bad');
  if(heard&&onHeard)onHeard(heard,ALTS.length?ALTS:[heard])}
@@ -440,19 +447,21 @@ function vSpk(st,les){
  <div class="sp"><div class="sub" id="pos"></div><div class="hz zh" id="th"></div><div class="py" id="tp"></div><div class="vi" id="tv"></div>
  <div class="tools" style="justify-content:center;margin-top:16px"><button class="btn pri" id="lsn">▶ Nghe mẫu</button><button class="mic" id="mic" aria-label="Bấm để nói">🎤</button><button class="btn" id="slow">🐢 Nghe chậm</button></div>
  <div class="sub" id="hint" style="font-weight:700"></div><div class="mst" id="mst">Bấm 🎤 rồi nói. Bấm lại để dừng (tự dừng khi bạn ngừng nói).</div><div class="meter" aria-hidden="true"><i id="lvl"></i></div><div class="sub" id="trace" style="font-size:13px"></div><div class="sub">Máy nghe được:</div><div class="heard zh" id="heard">…</div><div class="msg" id="spm"></div><div id="cmp" class="heard zh"></div>
+ <div class="tools" style="justify-content:center"><button class="btn" id="myrec" disabled>🎧 Nghe lại giọng mình</button><button class="btn" id="cmpbtn" disabled>🔁 Mẫu rồi giọng mình</button></div>
  <div class="tools" style="justify-content:center"><button class="btn" id="selfOk">✓ Mình nói đúng</button><button class="btn" id="selfNo">✗ Chưa đúng</button></div>
  <div class="tools" style="justify-content:center"><button class="btn" id="sp0">◀ Trước</button><button class="btn sun" id="sp1">Tiếp ▶</button></div></div>`;
  const it=()=>lv[lvl][k],key=()=>it()[0];
- function show(){const x=it();$('#pos').textContent=`${names[lvl]} · ${k+1}/${lv[lvl].length}${sc[key()]!=null?' · điểm cao nhất '+sc[key()]+'%':''}`;$('#th').textContent=x[0];$('#tp').textContent=x[1];$('#tv').textContent=x[2]||'';const hn=$('#hint');if(hn)hn.textContent=cjk(x[0]).length===1?'💡 Từ một âm: máy khó nhận khi nói một lần. Hãy đọc 2 đến 3 lần liền nhau, ví dụ “'+x[0]+' '+x[0]+' '+x[0]+'”.':'';$('#heard').textContent='…';$('#cmp').innerHTML='';spMsg('');if(!micOn)micSt('Bấm 🎤 rồi nói. Bấm lại để dừng (tự dừng khi bạn ngừng nói).')}
+ function show(){const x=it();$('#pos').textContent=`${names[lvl]} · ${k+1}/${lv[lvl].length}${sc[key()]!=null?' · điểm cao nhất '+sc[key()]+'%':''}`;$('#th').textContent=x[0];$('#tp').textContent=x[1];$('#tv').textContent=x[2]||'';const hn=$('#hint');if(hn)hn.textContent=cjk(x[0]).length===1?'💡 Từ một âm: máy khó nhận khi nói một lần. Hãy đọc 2 đến 3 lần liền nhau, ví dụ “'+x[0]+' '+x[0]+' '+x[0]+'”.':'';$('#heard').textContent='…';$('#cmp').innerHTML='';spMsg('');recClear();if(!micOn)micSt('Bấm 🎤 rồi nói. Bấm lại để dừng (tự dừng khi bạn ngừng nói).')}
  function save(p){sc[key()]=Math.max(sc[key()]||0,p);store.set('zh-spk',sc)}
  onHeard=(t,alts)=>{const tg=cjk(key());let best=null;for(const a of alts||[t]){const h=cjk(a);if(!h)continue;const r=lcs(tg,h),p=Math.round(r.n/(lvl===0?tg.length:Math.max(tg.length,h.length))*100);if(!best||p>best.p)best={p,r,h,a}}
   const hd=best?best.h:'';if(best){t=best.a;live(t)}
   if(!hd){spMsg('Máy chưa nhận ra chữ Hán. Thử nói chậm và rõ hơn, hoặc tự chấm.');return}
   const r=best.r,p=best.p;save(p);
   $('#cmp').innerHTML=[...tg].map((c,i)=>`<span class="${r.hit[i]?'m':'x'}">${c}</span>`).join('');
-  const m=$('#spm');m.className='msg '+(p>=80?'ok':'bad');m.textContent=p>=90?`🎉 ${p}% Tuyệt vời!`:p>=80?`👍 ${p}% Tốt lắm!`:p>=50?`${p}% Gần đúng rồi. Chữ gạch đỏ là chữ máy chưa nghe đúng.`:`${p}% Nghe mẫu lại rồi thử lần nữa nhé.`;show2()};
+  const m=$('#spm');m.className='msg '+(p>=80?'ok':'bad');m.textContent=p>=90?`🎉 ${p}% Tuyệt vời!`:p>=80?`👍 ${p}% Tốt lắm!`:p>=50?`${p}% Gần đúng rồi. Chữ gạch đỏ là chữ máy chưa nghe đúng.`:`${p}% Máy nghe thành “${hd}”. Bấm 🔁 để so giọng bạn với giọng mẫu rồi thử lại nhé.`;show2()};
  const show2=()=>{$('#pos').textContent=`${names[lvl]} · ${k+1}/${lv[lvl].length} · điểm cao nhất ${sc[key()]}%`};
  $('#lv').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;lvl=+b.dataset.v;k=0;$('#lv').querySelectorAll('.pill').forEach(x=>x.setAttribute('aria-pressed',x===b));show()};
+ $('#myrec').onclick=()=>playMine();$('#cmpbtn').onclick=()=>say(key(),null,()=>setTimeout(()=>playMine(),300));
  modeNote();$('#tmic').onclick=()=>{if(!micOn)testMic()};
  $('#lsn').onclick=()=>say(key());$('#slow').onclick=()=>{const r=RATE;RATE=0.55;say(key());RATE=r};
  $('#mic').onclick=()=>{if(micOn)stopMic();else{if(synth)synth.cancel();startMic()}};
