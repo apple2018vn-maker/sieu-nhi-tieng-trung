@@ -212,11 +212,14 @@ let PROG=store.get('zh-prog',{});
 let RATE=store.get('zh-rate',0.85);
 
 /* ---------- speech synthesis ---------- */
-let VOICE=null;const synth=window.speechSynthesis;
-function pickVoice(){if(!synth)return;const vs=synth.getVoices();VOICE=vs.find(v=>/zh[-_]CN/i.test(v.lang))||vs.find(v=>/^zh/i.test(v.lang)&&!/HK|TW/i.test(v.lang))||vs.find(v=>/^(zh|cmn)/i.test(v.lang))||null;
+let VOICE=null,ZHV=[],SPV=store.get('zh-spv',{});const synth=window.speechSynthesis;
+const PV=[['',1],[' (cao)',1.45],[' (trầm)',0.7]];
+function voiceOpts(){const o=[];ZHV.forEach((v,i)=>PV.forEach(([s,p],j)=>o.push({k:i+':'+j,n:v.name.replace(/^(Microsoft|Google)\s+/,'').replace(/ Online.*$/,'').slice(0,30)+s,v,p})));return o}
+function spkVoice(sp){const o=voiceOpts();if(!o.length)return null;const f=o.find(x=>x.k===SPV[sp]);if(f)return f;const i={A:0,B:1,C:2}[sp]||0;return o.find(x=>x.k===i+':0')||o.find(x=>x.k==='0:'+(i===1?1:i===2?2:0))}
+function pickVoice(){if(!synth)return;const vs=synth.getVoices();ZHV=vs.filter(v=>/^(zh|cmn)/i.test(v.lang)&&!/HK|TW|yue/i.test(v.lang+v.name));VOICE=vs.find(v=>/zh[-_]CN/i.test(v.lang))||vs.find(v=>/^zh/i.test(v.lang)&&!/HK|TW/i.test(v.lang))||vs.find(v=>/^(zh|cmn)/i.test(v.lang))||null;
  $('#ttsInfo').textContent=!synth?'🔇 Không có giọng đọc':VOICE?'🔊 '+VOICE.name.slice(0,24):'🔊 Chưa có giọng tiếng Trung'}
 if(synth){pickVoice();synth.onvoiceschanged=pickVoice;setTimeout(pickVoice,800)}else pickVoice();
-function say(t,onstart,onend,keep){if(!synth)return;if(!keep)synth.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[“”]/g,''));u.lang='zh-CN';if(VOICE)u.voice=VOICE;u.rate=RATE;if(onstart)u.onstart=onstart;if(onend)u.onend=onend;synth.speak(u);return u}
+function say(t,onstart,onend,keep,sp){if(!synth)return;if(!keep)synth.cancel();const u=new SpeechSynthesisUtterance(t.replace(/[“”]/g,''));u.lang='zh-CN';if(VOICE)u.voice=VOICE;if(sp){const s=spkVoice(sp);if(s){u.voice=s.v;u.pitch=s.p}}u.rate=RATE;if(onstart)u.onstart=onstart;if(onend)u.onend=onend;synth.speak(u);return u}
 function rateSel(){return `<label class="sub">Tốc độ <select id="rate">${[[0.6,'Chậm'],[0.85,'Vừa'],[1,'Bình thường']].map(([v,n])=>`<option value="${v}" ${v==RATE?'selected':''}>${n}</option>`).join('')}</select></label>`}
 function bindRate(){const r=$('#rate');if(r)r.onchange=()=>{RATE=+r.value;store.set('zh-rate',RATE)}}
 
@@ -268,13 +271,19 @@ const vocabOf=les=>scope(les).flatMap(l=>l.V);
 /* ---------- dialogue ---------- */
 function vDlg(st,les){
  st.innerHTML=`<div class="tools"><button class="btn pri" id="all">▶ Nghe cả bài</button><button class="btn" id="stop">■ Dừng</button><button class="btn" id="tpy" aria-pressed="true">Pinyin</button><button class="btn" id="tvi" aria-pressed="true">Nghĩa</button>${rateSel()}</div>
+ <div class="tools" id="vsel"></div>
  <div id="lines">${les.D.map((d,i)=>`<div class="line" data-i="${i}"><div class="who ${d[0]}">${d[0]}</div><div><div class="hz zh">${esc(d[1])}</div><div class="py">${esc(d[2])}</div><div class="vi">${esc(d[3])}</div></div><button class="play" data-i="${i}" aria-label="Nghe câu ${i+1}">▶</button></div>`).join('')}</div>
  <div class="note"><b>Ngữ pháp:</b> ${esc(les.G)}</div>`;
  const box=$('#lines'),mark=i=>box.querySelectorAll('.line').forEach((x,j)=>x.classList.toggle('on',j===i));
- box.onclick=e=>{const b=e.target.closest('.play');if(b){const i=+b.dataset.i;say(les.D[i][1],()=>mark(i),()=>mark(-1))}};
- $('#all').onclick=()=>{synth&&synth.cancel();les.D.forEach((d,i)=>say(d[1],()=>mark(i),i===les.D.length-1?()=>mark(-1):null,true))};
+ box.onclick=e=>{const b=e.target.closest('.play');if(b){const i=+b.dataset.i;say(les.D[i][1],()=>mark(i),()=>mark(-1),false,les.D[i][0])}};
+ $('#all').onclick=()=>{synth&&synth.cancel();les.D.forEach((d,i)=>say(d[1],()=>mark(i),i===les.D.length-1?()=>mark(-1):null,true,d[0]))};
  $('#stop').onclick=()=>{synth&&synth.cancel();mark(-1)};
  tog('#tpy',box,'hide-py');tog('#tvi',box,'hide-vi');
+ const sps=[...new Set(les.D.map(d=>d[0]))],vs=$('#vsel');
+ const drawV=()=>{const o=voiceOpts();if(!o.length){vs.innerHTML='<span class="sub">Máy chưa có giọng tiếng Trung nào.</span>';return}
+  vs.innerHTML=sps.map(sp=>{const cur=spkVoice(sp);return `<label class="sub"><span class="who ${sp}" style="display:inline-grid;width:26px;height:26px;font-size:13px;vertical-align:middle">${sp}</span> Giọng <select data-sp="${sp}">${o.map(x=>`<option value="${x.k}" ${cur&&cur.k===x.k?'selected':''}>${esc(x.n)}</option>`).join('')}</select></label>`}).join('')+(ZHV.length<2?'<span class="sub">Máy chỉ có 1 giọng tiếng Trung nên mình đổi độ cao để phân biệt. Dùng trình duyệt Edge sẽ có nhiều giọng thật hơn.</span>':'')};
+ drawV();if(!voiceOpts().length)setTimeout(drawV,1200);
+ vs.onchange=e=>{const s=e.target.closest('select');if(!s)return;SPV[s.dataset.sp]=s.value;store.set('zh-spv',SPV);const d=les.D.find(x=>x[0]===s.dataset.sp);if(d)say(d[1],null,null,false,d[0])};
 }
 function tog(sel,box,cls){const b=$(sel);b.onclick=()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);box.classList.toggle(cls,!on)}}
 
