@@ -394,12 +394,16 @@ function meterOff(){cancelAnimationFrame(RAF);try{ACTX?.close()}catch(e){}ACTX=n
 async function testMic(){ERR='';micSt('⏳ Đang xin quyền micro…');const ok=await meterOn();if(!ok){micSt('⛔ '+ERR,'bad');return}
  micSt('🎙️ Micro đã bật. Hãy nói thử trong 4 giây, thanh xanh phải nhảy lên…','on');setTimeout(()=>{const p=PEAK;meterOff();micSt(p>0.15?'✅ Micro hoạt động tốt, đã nhận được âm thanh.':p>0.03?'⚠️ Âm thanh rất nhỏ. Nói to hơn hoặc để micro gần hơn.':'⛔ Không nhận được âm thanh. Kiểm tra micro bị tắt tiếng hoặc chọn sai micro trong cài đặt máy.',p>0.15?'ok':'bad')},4000)}
 let TRACE=[];const tr=s=>{TRACE.push(s);const d=$('#trace');if(d)d.textContent='Nhật ký: '+TRACE.join(' → ')};
-let ALTS=[],SIL=0,CAP=0,RECON=false,LASTLEN=0,BASE=0;
+let WD=0,ALTS=[],SIL=0,CAP=0,RECON=false,LASTLEN=0,BASE=0;
 function startMic(){heard='';ERR='';ALTS=[];TRACE=[];tr('bấm');spMsg('');const cm=$('#cmp');if(cm)cm.innerHTML='';micOn=true;setMicUI(true);live('');micSt('⏳ Đang bật micro…');
  if(DICT){DICT.start().catch(e=>{const s=String(e&&(e.code||e.message)||e);ERR=s.includes('not_granted')?'Bạn đã từ chối quyền micro. Có thể bật lại trong cài đặt trình duyệt.':'Không bật được micro ('+s+').';endMic()});setTimeout(()=>{if(micOn)stopMic()},10000);return}
  if(SR){BASE=LASTLEN;ALTS=[];clearTimeout(CAP);CAP=setTimeout(()=>{if(micOn)stopMic()},10000);
-  if(RECON){tr('micro đang mở sẵn');micSt('🔴 Micro đang bật, hãy nói…','on');return}
-  try{REC=new SR();REC.lang='zh-CN';REC.interimResults=true;REC.maxAlternatives=5;REC.continuous=true;LASTLEN=0;BASE=0;
+  if(RECON&&location.protocol==='file:'){tr('micro đang mở sẵn');micSt('🔴 Micro đang bật, hãy nói…','on');clearTimeout(WD);WD=setTimeout(()=>{if(micOn&&!heard){tr('mở lại micro');closeRec();micOn=true;BASE=0;LASTLEN=0;startRec()}},4000);return}
+  closeRec();startRec();return}
+ ERR='Trình duyệt này không hỗ trợ nhận giọng nói. Hãy dùng Chrome hoặc Edge, hoặc nói theo rồi tự chấm.';endMic();
+}
+function startRec(){
+  try{const R=new SR();REC=R;R.lang='zh-CN';REC.interimResults=true;REC.maxAlternatives=5;REC.continuous=true;LASTLEN=0;BASE=0;
   REC.onstart=()=>{RECON=true;tr('bắt đầu');if(micOn)micSt('🔴 Micro đang bật, hãy nói…','on')};
   REC.onnomatch=()=>{if(micOn){tr('không khớp');ERR='Máy nghe thấy tiếng nhưng không nhận ra chữ. Nói chậm, rõ và to hơn.'}};
   REC.onaudiostart=()=>{if(micOn){tr('có micro');micSt('🎙️ Đã kết nối micro, hãy nói…','on')}};
@@ -410,10 +414,8 @@ function startMic(){heard='';ERR='';ALTS=[];TRACE=[];tr('bấm');spMsg('');const
    heard=rs.map(r=>r[0].transcript).join('');live(heard);ALTS=[heard];rs.forEach(r=>{for(let a=0;a<r.length;a++)ALTS.push(r[a].transcript)});
    clearTimeout(SIL);SIL=setTimeout(()=>{if(micOn)endMic()},rs.every(r=>r.isFinal)?700:1800)};
   REC.onerror=e=>{tr('lỗi '+e.error);if(e.error==='no-speech'&&!micOn)return;ERR=(e.error==='not-allowed'&&inFrame)?'Micro bị chặn trong khung xem này. Hãy mở trang trong một tab Chrome riêng, hoặc tải file HTML về rồi mở bằng Chrome.':(ERRS[e.error]||'Lỗi nhận giọng nói: '+e.error)};
-  REC.onend=()=>{RECON=false;REC=null;tr('micro tắt');if(micOn)endMic()};REC.start()}catch(e){ERR='Không bật được nhận giọng nói ('+(e.message||e)+').';endMic()}return}
- ERR='Trình duyệt này không hỗ trợ nhận giọng nói. Hãy dùng Chrome hoặc Edge, hoặc nói theo rồi tự chấm.';endMic();
-}
-function closeRec(){if(REC){try{REC.abort()}catch(e){}}RECON=false;REC=null}
+  REC.onend=()=>{RECON=false;REC=null;tr('micro tắt');if(micOn)endMic()};REC.start()}catch(e){ERR='Không bật được nhận giọng nói ('+(e.message||e)+').';endMic()}}
+function closeRec(){clearTimeout(WD);if(REC){const r=REC;REC=null;['onstart','onend','onerror','onresult','onaudiostart','onsoundstart','onspeechstart','onnomatch'].forEach(k=>r[k]=null);try{r.abort()}catch(e){}}RECON=false}
 function stopMic(){if(!micOn)return;micSt('⏳ Đang xử lý…');if(DICT)DICT.stop().catch(()=>{});else if(RECON)setTimeout(()=>{if(micOn)endMic()},600);else endMic()}
 function endMic(){micOn=false;clearTimeout(SIL);clearTimeout(CAP);BASE=LASTLEN;setMicUI(false);meterOff();
  if(ERR&&!heard){micSt('⛔ '+ERR,'bad');return}
